@@ -181,7 +181,7 @@ def main():
         model, args.prompt, memory, args.tokens, args.temperature, args.top_k,
         args.min_support, args.max_entropy, args.structural_weight, args.seed, device
     )
-    print(generated.decode("utf-8", errors="strict"))
+    print(generated.decode("utf-8", errors="ignore"))
     print("\n--- Structural diagnostics ---")
     for key, value in stats.items():
         print(f"{key}: {value}")
