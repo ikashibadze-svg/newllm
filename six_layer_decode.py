@@ -44,7 +44,8 @@ def main():
         context_bytes = [0] * (config.block_size - len(context_bytes)) + context_bytes
         context = torch.tensor([context_bytes], dtype=torch.long, device=device)
         with torch.inference_mode():
-            final_logits, _, layer_states, layer_logits = model.forward_with_all_layers(context)
+            sequence_logits, _, layer_states, layer_logits = model.forward_with_all_layers(context)
+            final_logits = sequence_logits[0, -1]
             witnesses = reveal_six_layer_witnesses(
                 layer_logits[0], top_k=args.witness_top_k
             )
@@ -55,12 +56,14 @@ def main():
             if status == "conflict":
                 # No admissible common candidate: report conflict and use the
                 # unmodified GPT distribution for this token, without claiming collapse.
-                selected_logits = final_logits[0] / args.temperature
+                selected_logits = final_logits / args.temperature
             else:
-                projected = constrain_final_logits(final_logits[0], witnesses["candidate_ids"])
+                projected = constrain_final_logits(final_logits, witnesses["candidate_ids"])
                 selected_logits = projected / args.temperature
 
             probs = torch.softmax(selected_logits, dim=-1)
+            if probs.ndim != 1 or probs.numel() != config.vocab_size or not torch.isfinite(probs).all():
+                raise RuntimeError(f"Invalid SOC next-byte distribution: shape={tuple(probs.shape)}")
             token = int(torch.multinomial(probs, 1).item())
         output.append(token)
 
