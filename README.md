@@ -76,3 +76,32 @@ python -m pytest -q
 ## Research discipline
 
 Record dataset revision, split sizes, hashes, random seed, parameter count, training bytes, validation loss/perplexity, hardware, throughput, and checkpoint hash for every run. Keep the baseline unchanged while V6, SOC, and CON are developed as isolated experiments and compared on identical data and evaluation protocols.
+
+## Experimental V6 + SOC + CON decoding
+
+This is a first, explicitly provisional operationalization of the ideas for byte-level next-token decoding. It does not modify GPT weights or the baseline generator.
+
+1. Build CON transition memory from the training split only:
+   ```bash
+   python build_con_memory.py
+   ```
+2. Run the unchanged baseline with a fixed seed:
+   ```bash
+   python generate.py --checkpoint checkpoints/gpt01-scientific-500.pt --prompt "The results demonstrate that" --tokens 150 --temperature 0.7 --seed 1234
+   ```
+3. Run the experimental structural decoder with the same checkpoint, prompt, token count, temperature and seed:
+   ```bash
+   python structural_decode.py --checkpoint checkpoints/gpt01-scientific-500.pt --memory data/scientific/con_memory.npz --prompt "The results demonstrate that" --tokens 150 --temperature 0.7 --seed 1234
+   ```
+4. Run tests:
+   ```bash
+   python -m pytest -q
+   ```
+
+Prototype interpretation:
+- **CON:** stores observed one- and two-byte context to next-byte counts from training data.
+- **V6:** selects the shortest context order meeting minimum support and an entropy bound; otherwise uses the most specific supported context.
+- **SOC:** intersects the GPT top-k shortlist with CON-supported next bytes. Empty intersections fall back to UTF-8-valid GPT candidates.
+- **UTF-8 structural constraint:** prevents invalid byte continuations in generated output.
+
+This experiment tests local byte-level structural guidance. It is not yet a full implementation of ConDelta, SOC Constraint Revelation, or V6 Macroscopic Collapse, and it cannot establish semantic reasoning or general model acceleration. Compare outputs and held-out validation metrics before drawing conclusions.
