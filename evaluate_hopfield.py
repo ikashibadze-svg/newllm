@@ -58,13 +58,13 @@ def main():
     hopfield_only_correct = 0
 
     with torch.inference_mode():
-        logits, _, hidden_states = model.forward_with_hidden(x)
-        gpt_probs = torch.softmax(logits[:, -1, :].float(), dim=-1)
+        logits, _, layer_states, _ = model.forward_with_all_layers(x)
+        gpt_probs = torch.softmax(logits.float(), dim=-1)
         for i in range(args.samples):
             target = int(targets[i].item())
             gp = gpt_probs[i]
             hp, _ = retrieve_next_byte(
-                hidden_states[i, -1], memory, args.beta, args.memory_top_k
+                layer_states[i].reshape(-1), memory, args.beta, args.memory_top_k
             )
             gpt_total_nll += -math.log(max(float(gp[target].item()), 1e-30))
             gpt_correct += int(int(torch.argmax(gp).item()) == target)
