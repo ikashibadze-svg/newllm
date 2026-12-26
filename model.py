@@ -96,8 +96,8 @@ class GPTLanguageModel(nn.Module):
         elif isinstance(module, nn.Embedding):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
-    def _all_layer_states(self, idx: torch.Tensor) -> torch.Tensor:
-        """Return final-position states from every Transformer block: (B, layers, D)."""
+    def _all_hidden_states(self, idx: torch.Tensor) -> torch.Tensor:
+        """Return every token's hidden state at every block: (B, L, T, D)."""
         batch, length = idx.shape
         if length > self.config.block_size:
             raise ValueError(f"Sequence length {length} exceeds block_size={self.config.block_size}")
@@ -106,34 +106,36 @@ class GPTLanguageModel(nn.Module):
         states = []
         for block in self.blocks:
             x = block(x)
-            states.append(self.ln_f(x[:, -1, :]))
+            states.append(x)
         return torch.stack(states, dim=1)
 
     def _hidden_states(self, idx: torch.Tensor) -> torch.Tensor:
-        batch, length = idx.shape
-        if length > self.config.block_size:
-            raise ValueError(f"Sequence length {length} exceeds block_size={self.config.block_size}")
-        positions = torch.arange(length, device=idx.device)
-        x = self.dropout(self.token_embedding(idx) + self.position_embedding(positions))
-        return self.ln_f(self.blocks(x))
+        """Return final-layer states for all token positions: (B, T, D)."""
+        return self.ln_f(self._all_hidden_states(idx)[:, -1])
 
     def encode_last(self, idx: torch.Tensor) -> torch.Tensor:
         """Return final-layer final-position hidden representation."""
         return self._hidden_states(idx)[:, -1, :]
 
     def forward_with_all_layers(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
-        """Return final logits, optional loss, and all six layer witnesses/states.
+        """Return standard sequence logits plus six final-position layer witnesses.
 
-        Each layer state is normalized with the model's final LayerNorm before
-        applying the shared LM head, making layer-wise byte witnesses comparable.
+        logits: (B, T, vocab); layer_states: (B, 6, D);
+        layer_logits: (B, 6, vocab). Each witness uses the shared final LayerNorm.
         """
-        layer_states = self._all_layer_states(idx)
+        all_states = self._all_hidden_states(idx)
+        final_hidden = self.ln_f(all_states[:, -1])
+        logits = self.lm_head(final_hidden)
+        layer_states = self.ln_f(all_states[:, :, -1, :])
         layer_logits = self.lm_head(layer_states)
-        logits = layer_logits[:, -1, :]
         loss = None
         if targets is not None:
             loss = F.cross_entropy(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
         return logits, loss, layer_states, layer_logits
+
+    def forward_with_hidden(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
+        logits, loss, layer_states, _ = self.forward_with_all_layers(idx, targets)
+        return logits, loss, layer_states[:, -1, :]
 
     def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
         logits, loss, _, _ = self.forward_with_all_layers(idx, targets)
