@@ -96,27 +96,29 @@ class GPTLanguageModel(nn.Module):
         elif isinstance(module, nn.Embedding):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
+    def _hidden_states(self, idx: torch.Tensor) -> torch.Tensor:
+        batch, length = idx.shape
+        if length > self.config.block_size:
+            raise ValueError(f"Sequence length {length} exceeds block_size={self.config.block_size}")
+        positions = torch.arange(length, device=idx.device)
+        x = self.dropout(self.token_embedding(idx) + self.position_embedding(positions))
+        return self.ln_f(self.blocks(x))
+
     def encode_last(self, idx: torch.Tensor) -> torch.Tensor:
         """Return the final-position hidden representation before the LM head."""
-        batch, length = idx.shape
-        if length > self.config.block_size:
-            raise ValueError(f"Sequence length {length} exceeds block_size={self.config.block_size}")
-        positions = torch.arange(length, device=idx.device)
-        x = self.dropout(self.token_embedding(idx) + self.position_embedding(positions))
-        x = self.ln_f(self.blocks(x))
-        return x[:, -1, :]
+        return self._hidden_states(idx)[:, -1, :]
 
-    def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
-        batch, length = idx.shape
-        if length > self.config.block_size:
-            raise ValueError(f"Sequence length {length} exceeds block_size={self.config.block_size}")
-        positions = torch.arange(length, device=idx.device)
-        x = self.dropout(self.token_embedding(idx) + self.position_embedding(positions))
-        x = self.ln_f(self.blocks(x))
-        logits = self.lm_head(x)
+    def forward_with_hidden(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
+        """Return logits, optional loss, and final-layer hidden states in one pass."""
+        hidden = self._hidden_states(idx)
+        logits = self.lm_head(hidden)
         loss = None
         if targets is not None:
             loss = F.cross_entropy(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
+        return logits, loss, hidden
+
+    def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
+        logits, loss, _ = self.forward_with_hidden(idx, targets)
         return logits, loss
 
     @torch.no_grad()
