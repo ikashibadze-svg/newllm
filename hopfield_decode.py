@@ -60,9 +60,10 @@ def main():
     for _ in range(args.tokens):
         context = torch.tensor([list(output[-config.block_size:])], dtype=torch.long, device=device)
         with torch.no_grad():
-            logits, _, hidden_states = model.forward_with_hidden(context)
-            hidden = hidden_states[0, -1]
-            gpt_probs = torch.softmax(logits[0, -1].float() / args.temperature, dim=-1)
+            logits, _, layer_states, _ = model.forward_with_all_layers(context)
+            # Retrieval query is the joint state of all six Transformer layers.
+            hidden = layer_states[0].reshape(-1)
+            gpt_probs = torch.softmax(logits[0].float() / args.temperature, dim=-1)
             hopfield_probs, selected_scores = retrieve_next_byte(
                 hidden, memory, args.beta, args.memory_top_k
             )
