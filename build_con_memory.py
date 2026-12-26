@@ -1,8 +1,7 @@
-"""Build compact CON transition memory from the GPT-0.1 training corpus.
+"""Build the LEGACY byte n-gram transition table used by structural_decode.py.
 
-This is an operational byte-level CON prototype: each one- or two-byte
-context is linked to observed next-byte constraints and their frequencies.
-It is a decoding aid, not a claim that the full ConDelta theory is implemented.
+This is not a ConDelta constraint medium. The theory-faithful finite-domain
+CON reference engine is implemented in con.py.
 """
 import argparse
 import hashlib
