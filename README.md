@@ -105,3 +105,28 @@ Prototype interpretation:
 - **UTF-8 structural constraint:** prevents invalid byte continuations in generated output.
 
 This experiment tests local byte-level structural guidance. It is not yet a full implementation of ConDelta, SOC Constraint Revelation, or V6 Macroscopic Collapse, and it cannot establish semantic reasoning or general model acceleration. Compare outputs and held-out validation metrics before drawing conclusions.
+
+## Hopfield associative-memory experiment
+
+The Hopfield prototype stores normalized final hidden states from sampled training-split context windows. Each key is paired with the observed next byte. At generation time, a Modern-Hopfield-style softmax attention retrieves a distribution over next bytes, which is mixed with the unchanged GPT probability distribution.
+
+Build 4,096 associative patterns (CPU is supported, but this may take time):
+
+```bash
+python build_hopfield_memory.py \
+  --checkpoint checkpoints/gpt01-scientific-500.pt \
+  --data data/scientific/train.txt \
+  --patterns 4096 --batch-size 16
+```
+
+Run the Hopfield-assisted decoder:
+
+```bash
+python hopfield_decode.py \
+  --checkpoint checkpoints/gpt01-scientific-500.pt \
+  --memory data/scientific/hopfield_memory.npz \
+  --prompt "The results demonstrate that" \
+  --tokens 150 --temperature 0.7 --seed 1234
+```
+
+The default mixture weight is `alpha=0.25`; `alpha=0` is GPT-only and `alpha=1` is memory-only. This is an experimental associative retrieval baseline, not proof of a full Hopfield neural network or guaranteed semantic improvement. Keep the same checkpoint, prompt, seed, and decoding settings for comparisons.
