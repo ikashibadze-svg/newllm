@@ -91,12 +91,15 @@ def main():
     last_diagnostics = {}
 
     for _ in range(args.tokens):
-        context = torch.tensor([list(output[-config.block_size:])], dtype=torch.long, device=device)
+        context_bytes = list(output[-config.block_size:])
+        context_bytes = ([0] * (config.block_size - len(context_bytes))) + context_bytes
+        context = torch.tensor([context_bytes], dtype=torch.long, device=device)
         with torch.inference_mode():
-            logits, _, hidden = model.forward_with_hidden(context)
-            gpt_probs = torch.softmax(logits[0, -1].float() / args.temperature, dim=-1)
+            logits, _, layer_states, _ = model.forward_with_all_layers(context)
+            gpt_probs = torch.softmax(logits[0].float() / args.temperature, dim=-1)
+            joint_state = layer_states[0].reshape(-1)
             _, hp_probs, last_diagnostics = attractor_retrieve(
-                hidden[0, -1], patterns, values, beta=args.beta, steps=args.steps
+                joint_state, patterns, values, beta=args.beta, steps=args.steps
             )
             probs = (1.0 - args.alpha) * gpt_probs + args.alpha * hp_probs
             probs = probs / probs.sum()
