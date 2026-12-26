@@ -171,3 +171,40 @@ python hopfield_attractor.py \
 ```
 
 The modules are mathematically explicit reference engines, but their integration into GPT token generation remains an experiment. In particular, V6's divergence-free projection must not be applied to arbitrary language-model activations until a justified state representation and global constraint are defined. Likewise, CON/SOC closure must operate on explicit candidate states and admissibility relations, not on arbitrary byte-frequency tables.
+
+
+## Six-layer Hopfield, SOC witnesses and collapse
+
+The previous Hopfield memory file was built from only the final layer and is **not compatible** with the new joint six-layer key. Rebuild it after pulling the changes:
+
+```bash
+python build_hopfield_memory.py \
+  --checkpoint checkpoints/gpt01-scientific-500.pt \
+  --data data/scientific/train.txt \
+  --patterns 4096 --batch-size 8
+```
+
+The new memory key concatenates the six final-position hidden states into one joint state of dimension `6 × n_embd`. Generation left-pads short contexts to the fixed model context length so training-memory and query positional embeddings align.
+
+Run six-layer Hopfield attractor generation:
+
+```bash
+python hopfield_attractor.py \
+  --checkpoint checkpoints/gpt01-scientific-500.pt \
+  --memory data/scientific/hopfield_memory.npz \
+  --prompt "The results demonstrate that" \
+  --tokens 100 --temperature 0.7 --alpha 0.25 --seed 1234
+```
+
+Run six independent layer witnesses and SOC intersection:
+
+```bash
+python six_layer_decode.py \
+  --checkpoint checkpoints/gpt01-scientific-500.pt \
+  --prompt "The results demonstrate that" \
+  --tokens 100 --witness-top-k 64 --seed 1234
+```
+
+Each layer's state is projected through the shared final LayerNorm and language-model head. The six top-k candidate sets are intersected. Empty intersection is reported as conflict; multiple candidates remain ambiguous; a singleton is unique collapse. This is a concrete six-witness byte-level SOC experiment, not yet a semantic proof system.
+
+**V6 note:** the current `v6.py` is a six-layer-independent reference solver for a periodic incompressible field, not a projection over the six neural hidden layers. We must define the actual global invariant/constraint on the stacked neural state before applying V6 collapse to those activations. We do not silently invent that invariant.
