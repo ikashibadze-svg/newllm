@@ -21,8 +21,9 @@ def test_v6_selects_sufficient_context():
     memory = StructuralMemory.__new__(StructuralMemory)
     memory.counts1 = np.zeros((256, 256), dtype=np.uint32)
     memory.counts2 = np.zeros((65536, 256), dtype=np.uint32)
-    memory.counts1[ord("a"), ord(" ")] = 100
-    memory.counts1[ord("a"), ord("b")] = 1
+    # Order-1 context is the last byte of prefix (b), not the first byte (a).
+    memory.counts1[ord("b"), ord(" ")] = 100
+    memory.counts1[ord("b"), ord("c")] = 1
     memory.counts2[ord("a") * 256 + ord("b"), ord("c")] = 100
     order, counts = memory.select_v6_context(b"ab", min_support=3, max_entropy=1.0)
     assert order == 1
