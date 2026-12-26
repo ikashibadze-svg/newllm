@@ -73,9 +73,11 @@ def main():
     args.out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(args.out, keys=keys, values=values)
     metadata = {
-        "method": "frozen GPT final-hidden-state associative keys with observed next-byte values",
+        "method": "frozen GPT joint six-layer hidden-state associative keys with observed next-byte values",
         "patterns": int(len(values)),
-        "joint_state_dim": int(keys.shape[1]),\n        "num_layers": int(config.n_layer),\n        "per_layer_hidden_size": int(config.n_embd),
+        "joint_state_dim": int(keys.shape[1]),
+        "num_layers": int(config.n_layer),
+        "per_layer_hidden_size": int(config.n_embd),
         "context_bytes": int(block),
         "train_file_sha256": sha256_file(args.data),
         "checkpoint_sha256": sha256_file(args.checkpoint),
