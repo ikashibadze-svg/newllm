@@ -27,3 +27,6 @@ def main():
     output = model.generate(idx, args.tokens, args.temperature)[0].tolist()
     print(bytes(output).decode("utf-8", errors="replace"))
 
+
+if __name__ == "__main__":
+    main()
