@@ -26,10 +26,14 @@ def test_six_layer_model_state_and_witness_shapes():
     model = GPTLanguageModel(config).eval()
     x = torch.randint(0, 256, (2, 16))
     logits, loss, states, layer_logits = model.forward_with_all_layers(x)
-    assert logits.shape == (2, 256)
+    assert logits.shape == (2, 16, 256)
     assert states.shape == (2, 6, 32)
     assert layer_logits.shape == (2, 6, 256)
     assert loss is None
+    # The ordinary forward contract remains sequence-aligned for training.
+    ordinary_logits, ordinary_loss = model(x, torch.randint(0, 256, (2, 16)))
+    assert ordinary_logits.shape == (2, 16, 256)
+    assert ordinary_loss.ndim == 0
 
 
 def test_six_layer_soc_witness_intersection():
