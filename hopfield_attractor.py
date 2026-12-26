@@ -96,13 +96,16 @@ def main():
         context = torch.tensor([context_bytes], dtype=torch.long, device=device)
         with torch.inference_mode():
             logits, _, layer_states, _ = model.forward_with_all_layers(context)
-            gpt_probs = torch.softmax(logits[0].float() / args.temperature, dim=-1)
+            # Select only the final sequence position: logits shape is (B, T, V).
+            gpt_probs = torch.softmax(logits[0, -1].float() / args.temperature, dim=-1)
             joint_state = layer_states[0].reshape(-1)
             _, hp_probs, last_diagnostics = attractor_retrieve(
                 joint_state, patterns, values, beta=args.beta, steps=args.steps
             )
             probs = (1.0 - args.alpha) * gpt_probs + args.alpha * hp_probs
-            probs = probs / probs.sum()
+            probs = probs / probs.sum().clamp_min(1e-12)
+            if probs.ndim != 1 or probs.numel() != config.vocab_size or not torch.isfinite(probs).all():
+                raise RuntimeError(f"Invalid next-byte distribution: shape={tuple(probs.shape)}")
             token = int(torch.multinomial(probs, 1).item())
         output.append(token)
 
