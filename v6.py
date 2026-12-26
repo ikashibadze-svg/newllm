@@ -11,13 +11,16 @@ import torch
 
 
 def divergence(field: torch.Tensor) -> torch.Tensor:
-    """Periodic-grid divergence for field shape (2, H, W)."""
+    """Spectral periodic-grid divergence for field shape (2, H, W)."""
     if field.ndim != 3 or field.shape[0] != 2:
         raise ValueError("field must have shape (2, H, W)")
-    u, v = field[0], field[1]
-    dx = (torch.roll(u, -1, dims=1) - torch.roll(u, 1, dims=1)) * 0.5
-    dy = (torch.roll(v, -1, dims=0) - torch.roll(v, 1, dims=0)) * 0.5
-    return dx + dy
+    _, h, w = field.shape
+    fy = 2.0 * torch.pi * torch.fft.fftfreq(h, device=field.device, dtype=field.dtype)
+    fx = 2.0 * torch.pi * torch.fft.fftfreq(w, device=field.device, dtype=field.dtype)
+    ky, kx = torch.meshgrid(fy, fx, indexing="ij")
+    u_hat = torch.fft.fft2(field[0])
+    v_hat = torch.fft.fft2(field[1])
+    return torch.fft.ifft2(1j * kx * u_hat + 1j * ky * v_hat).real
 
 
 def spectral_poisson(rhs: torch.Tensor) -> torch.Tensor:
