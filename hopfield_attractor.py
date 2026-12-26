@@ -39,7 +39,7 @@ def attractor_retrieve(query: torch.Tensor, patterns: torch.Tensor, values: torc
     for _ in range(steps):
         scores = beta * torch.mv(patterns, state)
         weights = torch.softmax(scores, dim=0)
-        next_state = torch.nn.functional.normalize(torch.mv(weights, patterns), dim=0)
+        next_state = torch.nn.functional.normalize(weights @ patterns, dim=0)
         delta = torch.linalg.vector_norm(next_state - state)
         energies.append(float(hopfield_energy(state, patterns, beta).item()))
         deltas.append(float(delta.item()))
