@@ -130,3 +130,44 @@ python hopfield_decode.py \
 ```
 
 The default mixture weight is `alpha=0.25`; `alpha=0` is GPT-only and `alpha=1` is memory-only. This is an experimental associative retrieval baseline, not proof of a full Hopfield neural network or guaranteed semantic improvement. Keep the same checkpoint, prompt, seed, and decoding settings for comparisons.
+
+
+# Theory-faithful reference engines
+
+The earlier `structural_decode.py` and `build_con_memory.py` scripts are retained as legacy byte n-gram / Top-K heuristic baselines. They are **not** implementations of the full theories. The following modules provide explicit, testable mathematical reference implementations:
+
+- `con.py`: finite-domain ConDelta relations over shared variables, boundary conditions, exact admissible-state intersection, unique/multiple/conflict closure, and query-specific projection.
+- `soc.py`: monotone candidate-space revelation by witness intersection, exact remaining-state entropy, plus the tested affine-modular and GF(2) witness-recovery examples.
+- `v6.py`: a concrete V6 realization for periodic incompressible vector fields: local drift, global divergence violation, spectral Poisson tension solve, and global gradient projection. This is a well-defined reference case, not a claim that every neural hidden-state space is a physical vector field.
+- `hopfield_attractor.py`: iterative Modern-Hopfield-style associative-state retrieval with convergence and energy diagnostics. Build its frozen-GPT context memory with `build_hopfield_memory.py`.
+- `l52.py`: L5.2 deterministic control layer. A semantic detector supplies atomic part IDs; code performs universal set-based intent selection, canonical state projection, deterministic rendering, and SHA-256 certification. The semantic detector itself is not replaced by string matching.
+
+## Run mathematical reference tests
+
+```bash
+git pull origin main
+pip install -r requirements.txt
+python -m pytest -q
+```
+
+## Run standalone reference experiments
+
+### CON finite-domain closure, SOC witness revelation, V6 projection and L5.2
+These are covered by `tests/test_con_soc_v6_l52.py`. They use small exact systems with known answers.
+
+### Hopfield attractor retrieval
+
+```bash
+python build_hopfield_memory.py \
+  --checkpoint checkpoints/gpt01-scientific-500.pt \
+  --data data/scientific/train.txt \
+  --patterns 4096 --batch-size 16
+
+python hopfield_attractor.py \
+  --checkpoint checkpoints/gpt01-scientific-500.pt \
+  --memory data/scientific/hopfield_memory.npz \
+  --prompt "The results demonstrate that" \
+  --tokens 150 --temperature 0.7 --alpha 0.25 --seed 1234
+```
+
+The modules are mathematically explicit reference engines, but their integration into GPT token generation remains an experiment. In particular, V6's divergence-free projection must not be applied to arbitrary language-model activations until a justified state representation and global constraint are defined. Likewise, CON/SOC closure must operate on explicit candidate states and admissibility relations, not on arbitrary byte-frequency tables.
