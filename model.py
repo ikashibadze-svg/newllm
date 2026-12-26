@@ -96,6 +96,16 @@ class GPTLanguageModel(nn.Module):
         elif isinstance(module, nn.Embedding):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
+    def encode_last(self, idx: torch.Tensor) -> torch.Tensor:
+        """Return the final-position hidden representation before the LM head."""
+        batch, length = idx.shape
+        if length > self.config.block_size:
+            raise ValueError(f"Sequence length {length} exceeds block_size={self.config.block_size}")
+        positions = torch.arange(length, device=idx.device)
+        x = self.dropout(self.token_embedding(idx) + self.position_embedding(positions))
+        x = self.ln_f(self.blocks(x))
+        return x[:, -1, :]
+
     def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
         batch, length = idx.shape
         if length > self.config.block_size:
