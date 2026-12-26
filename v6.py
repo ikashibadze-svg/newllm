@@ -10,14 +10,23 @@ from __future__ import annotations
 import torch
 
 
+def _wave_numbers(h: int, w: int, device, dtype):
+    """Periodic spectral wave numbers; set even-grid Nyquist derivatives to zero."""
+    fy = 2.0 * torch.pi * torch.fft.fftfreq(h, device=device, dtype=dtype)
+    fx = 2.0 * torch.pi * torch.fft.fftfreq(w, device=device, dtype=dtype)
+    if h % 2 == 0:
+        fy[h // 2] = 0
+    if w % 2 == 0:
+        fx[w // 2] = 0
+    return torch.meshgrid(fy, fx, indexing="ij")
+
+
 def divergence(field: torch.Tensor) -> torch.Tensor:
     """Spectral periodic-grid divergence for field shape (2, H, W)."""
     if field.ndim != 3 or field.shape[0] != 2:
         raise ValueError("field must have shape (2, H, W)")
     _, h, w = field.shape
-    fy = 2.0 * torch.pi * torch.fft.fftfreq(h, device=field.device, dtype=field.dtype)
-    fx = 2.0 * torch.pi * torch.fft.fftfreq(w, device=field.device, dtype=field.dtype)
-    ky, kx = torch.meshgrid(fy, fx, indexing="ij")
+    ky, kx = _wave_numbers(h, w, field.device, field.dtype)
     u_hat = torch.fft.fft2(field[0])
     v_hat = torch.fft.fft2(field[1])
     return torch.fft.ifft2(1j * kx * u_hat + 1j * ky * v_hat).real
@@ -28,9 +37,7 @@ def spectral_poisson(rhs: torch.Tensor) -> torch.Tensor:
     if rhs.ndim != 2:
         raise ValueError("rhs must have shape (H, W)")
     h, w = rhs.shape
-    fy = 2.0 * torch.pi * torch.fft.fftfreq(h, device=rhs.device, dtype=rhs.dtype)
-    fx = 2.0 * torch.pi * torch.fft.fftfreq(w, device=rhs.device, dtype=rhs.dtype)
-    ky, kx = torch.meshgrid(fy, fx, indexing="ij")
+    ky, kx = _wave_numbers(h, w, rhs.device, rhs.dtype)
     lap_symbol = -(kx.square() + ky.square())
     rhs_hat = torch.fft.fft2(rhs)
     phi_hat = torch.zeros_like(rhs_hat)
@@ -43,9 +50,7 @@ def spectral_poisson(rhs: torch.Tensor) -> torch.Tensor:
 def gradient_periodic(phi: torch.Tensor) -> torch.Tensor:
     """Spectral gradient, shape (2,H,W)."""
     h, w = phi.shape
-    fy = 2.0 * torch.pi * torch.fft.fftfreq(h, device=phi.device, dtype=phi.dtype)
-    fx = 2.0 * torch.pi * torch.fft.fftfreq(w, device=phi.device, dtype=phi.dtype)
-    ky, kx = torch.meshgrid(fy, fx, indexing="ij")
+    ky, kx = _wave_numbers(h, w, phi.device, phi.dtype)
     phi_hat = torch.fft.fft2(phi)
     gx = torch.fft.ifft2(1j * kx * phi_hat).real
     gy = torch.fft.ifft2(1j * ky * phi_hat).real
