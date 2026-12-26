@@ -25,7 +25,7 @@ def clean_paper(text: str, strip_references: bool = True) -> str:
     text = re.sub(r"(?im)^\s*(?:\d+(?:\.\d+)*\s+)?(?:references|bibliography)\s*$[\s\S]*$", "", text, count=1) if strip_references else text
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n[ \t]*\n[ \t]*\n+", "\n\n", text)
-    text = re.sub(r"(?m)^\s+", "", text)
+    text = re.sub(r"(?m)^[ \\t]+", "", text)
     return text.strip()
 
 
