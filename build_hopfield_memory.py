@@ -61,7 +61,9 @@ def main():
             batch_starts = starts[offset:offset + args.batch_size]
             x = torch.stack([data[int(i):int(i) + block] for i in batch_starts]).to(device=device, dtype=torch.long)
             y = data[batch_starts + block].cpu().numpy().astype(np.uint8)
-            keys = model.encode_last(x)
+            _, _, layer_states, _ = model.forward_with_all_layers(x)
+            # Joint six-layer state: concatenate all layer representations.
+            keys = layer_states.reshape(layer_states.shape[0], -1)
             keys = torch.nn.functional.normalize(keys.float(), dim=-1)
             all_keys.append(keys.cpu().numpy().astype(np.float16))
             all_values.append(y)
@@ -73,7 +75,7 @@ def main():
     metadata = {
         "method": "frozen GPT final-hidden-state associative keys with observed next-byte values",
         "patterns": int(len(values)),
-        "hidden_size": int(keys.shape[1]),
+        "joint_state_dim": int(keys.shape[1]),\n        "num_layers": int(config.n_layer),\n        "per_layer_hidden_size": int(config.n_embd),
         "context_bytes": int(block),
         "train_file_sha256": sha256_file(args.data),
         "checkpoint_sha256": sha256_file(args.checkpoint),
