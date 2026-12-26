@@ -58,7 +58,9 @@ def main():
     entropies = []
 
     for _ in range(args.tokens):
-        context = torch.tensor([list(output[-config.block_size:])], dtype=torch.long, device=device)
+        context_bytes = list(output[-config.block_size:])
+        context_bytes = ([0] * (config.block_size - len(context_bytes))) + context_bytes
+        context = torch.tensor([context_bytes], dtype=torch.long, device=device)
         with torch.no_grad():
             logits, _, layer_states, _ = model.forward_with_all_layers(context)
             # Retrieval query is the joint state of all six Transformer layers.
