@@ -22,7 +22,14 @@ def test_con_conflict_and_multi_closure():
     relation = ConDelta.from_predicate("equal", ("x", "y"), domains, lambda x, y: x == y)
     medium = ConMedium(domains, [relation])
     assert medium.close(boundary={"x": 0, "y": 2}).status == "conflict"
-    assert medium.close(boundary={"x": 1}).status == "multi_closure"
+    # With no boundary, equality leaves (0,0), (1,1), and (2,2): three closures.
+    result = medium.close()
+    assert result.status == "multi_closure"
+    assert result.remaining_state_count == 3
+    # Fixing x=1 determines y=1 uniquely under the equality constraint.
+    fixed = medium.close(boundary={"x": 1})
+    assert fixed.status == "unique_closure"
+    assert fixed.states == ({"x": 1, "y": 1},)
 
 
 def test_soc_monotonic_revelation_and_unique_collapse():
