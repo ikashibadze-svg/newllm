@@ -1,12 +1,8 @@
-"""Experimental V6 + SOC + CON decoding for GPT-0.1.
+"""LEGACY heuristic byte-filter baseline; NOT theory-faithful V6/SOC/CON.
 
-CON: empirical byte-context -> next-byte constraint memory built from train only.
-V6: choose the shortest context order whose support and entropy make it sufficient.
-SOC: intersect GPT top-k candidates with CON-supported next bytes.
-A UTF-8 state constraint prevents malformed continuation bytes.
-
-The baseline model/checkpoint is never modified. If structural constraints have
-no valid intersection, decoding safely falls back to the GPT distribution.
+This script is retained only to reproduce the earlier experiment. It combines
+local byte n-gram counts, a context-order heuristic, and a Top-K intersection.
+Use con.py, soc.py and v6.py for the mathematical reference implementations.
 """
 import argparse
 import math
