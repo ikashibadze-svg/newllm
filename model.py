@@ -129,7 +129,7 @@ class GPTLanguageModel(nn.Module):
         """
         layer_states = self._all_layer_states(idx)
         layer_logits = self.lm_head(layer_states)
-        logits = layer_logits[:, -1, :, :]
+        logits = layer_logits[:, -1, :]
         loss = None
         if targets is not None:
             loss = F.cross_entropy(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
