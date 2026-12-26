@@ -7,6 +7,8 @@ empty intersection is conflict. No fallback candidate is fabricated.
 """
 from __future__ import annotations
 
+import math
+
 import torch
 
 
@@ -41,7 +43,7 @@ def reveal_six_layer_witnesses(layer_logits: torch.Tensor, top_k: int = 32):
         "witness_sizes": [len(x) for x in witness_sets],
         "remaining_after_each_witness": history[1:],
         "remaining_candidates": len(current),
-        "entropy_bits": float(torch.log2(torch.tensor(float(len(current))).item())) if current else float("-inf"),
+        "entropy_bits": math.log2(len(current)) if current else float("-inf"),
     }
 
 
