@@ -60,8 +60,8 @@ def main():
     for _ in range(args.tokens):
         context = torch.tensor([list(output[-config.block_size:])], dtype=torch.long, device=device)
         with torch.no_grad():
-            logits, _ = model(context)
-            hidden = model.encode_last(context)[0]
+            logits, _, hidden_states = model.forward_with_hidden(context)
+            hidden = hidden_states[0, -1]
             gpt_probs = torch.softmax(logits[0, -1].float() / args.temperature, dim=-1)
             hopfield_probs, selected_scores = retrieve_next_byte(
                 hidden, memory, args.beta, args.memory_top_k
