@@ -1,4 +1,99 @@
-# newllm — GPT-0.1
+# NEWLLM v0.2
+
+Train a six-layer Transformer from random weights, inspect its continuations, then
+compare it with a second model trained with byte relations and intermediate supervision.
+
+[Open in GitHub Codespaces](https://codespaces.new/ikashibadze-svg/newllm?ref=main)
+
+## First run on CPU
+
+Wait for the dev container to finish installing PyTorch and running the tests.
+In an existing Linux x86-64 Codespace with Python 3.12, run `bash setup_cpu.sh` once.
+The first exercise is offline after installation.
+
+```bash
+bash run.sh base
+bash run.sh sample stories "Once upon a time, Lily had a red kite."
+bash run.sh compare
+```
+
+Inspect the sample before comparing. The prompt is printed as part of the output.
+Look for changes to Lily's name and the kite. The small corpus uses one English
+story grammar with combinations of names, objects, colours, places and friends.
+The 500 validation and 500 test stories are distinct from training stories but
+share the template. Fluent sentences here only establish that training works.
+
+Each arm sees 1,200 × 8 × 128 = 1,228,800 byte targets. Inspect sampled text
+and raw validation byte perplexity every 300 updates. Repeating a command
+resumes the last saved step or skips completed training. Interrupted updates
+since the last save will be repeated. Files live under
+`checkpoints/stories-1337/` including base.pt, con.pt, logs and report.json.
+Keep a copy before deleting the Codespace. Training saves optimizer, RNG and
+data sampler state alongside weights. Old GPT-0.1 weights support inference only.
+For a separate replication use `SEED=42 bash run.sh compare`.
+
+## Beyond the template
+
+```bash
+bash run.sh base english-cpu
+bash run.sh sample english-cpu "Once upon a time, a little girl"
+bash run.sh compare english-cpu
+```
+
+These commands stream [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories)
+on first use, require network access, and take substantially longer. We assign
+whole stories from its train stream to local validation, test and training sets,
+skip exact whitespace-normalized repeats and record SHA-256 hashes. Preserve
+the local splits for replication since the upstream dataset can change.
+
+| Profile | Width | Context in bytes | Steps | Training byte targets per arm |
+| --- | ---: | ---: | ---: | ---: |
+| stories | 96 | 128 | 1,200 | 1,228,800 |
+| english-cpu | 144 | 192 | 10,000 | 15,360,000 |
+| english | 384 | 256 | 25,000 | 102,400,000 |
+| scientific | 384 | 256 | 25,000 | 102,400,000 |
+
+For the original 10.84M model use `bash run.sh base english` or
+`bash run.sh base scientific`, then `bash run.sh compare` with the same profile.
+Prefer GPU for these runs. On a CUDA host use a CUDA-enabled Python environment
+with requirements.txt instead of setup_cpu.sh. The launcher prefers .venv if present.
+All profiles start from scratch. There is no chat or instruction training.
+
+## Reading the benchmark
+
+Both arms start from the same backbone weights and use matched batches,
+dropout seeds, AdamW, warmup, cosine decay and clipping. Additional heads add
+262 × (width + 1) parameters. Equal data and steps do not imply equal compute.
+Reported training seconds exclude validation, saving and memory construction.
+
+* **Transformer** uses next-byte cross entropy. **Transformer+H** mixes in
+  10% one-step Hopfield retrieval from its own training windows.
+* **Auxiliary training** uses the second model's raw output. Its training loss
+  adds 0.15 × next-byte delta loss, 0.10 × byte-class loss and 0.15 × intermediate
+  prediction loss every eighth position across the first five layers.
+* **CON** projects two finite relations onto the next byte. A candidate must
+  have a predicted top-32 delta from the previous byte modulo 256 and a top-2
+  byte class. This is a vectorized byte-level experiment with learned domains.
+  It does not establish semantic or logical reasoning.
+* **CON+SOC** additionally intersects the six layers' top-64 sets. The layers
+  are correlated. An empty intersection falls back to the unprojected input
+  distribution. Otherwise 20% of the original distribution is retained to
+  avoid ruling out the correct answer with absolute certainty.
+* **CON+SOC+H** mixes 10% Hopfield probability before the projection. Each
+  model stores 4,096 normalized six-layer keys from train only, retrieves 32
+  neighbours by cosine similarity and uses softmax with beta 12. No test updates.
+
+The benchmark scores the same 4,096 test windows for each method. Lower NLL
+and byte-PPL are better. Higher exact next-byte accuracy is better. Test windows
+can overlap. SOC reports unique and correct-unique counts separately. For
+stories, word recall requires the full word and following space generated
+greedily from the true prefix, separately at three positions. The JSON examples
+are greedy while training previews sample at temperature 0.7. Tune only on
+validation and rerun multiple seeds before drawing conclusions.
+
+---
+
+# GPT-0.1 reference and legacy commands
 
 GPT-0.1 is a small decoder-only language model built and trained from scratch with PyTorch. It is the first executable baseline for the newllm research project.
 
@@ -184,7 +279,7 @@ python build_hopfield_memory.py \
   --patterns 4096 --batch-size 8
 ```
 
-The new memory key concatenates the six final-position hidden states into one joint state of dimension `6 × n_embd`. Generation left-pads short contexts to the fixed model context length so training-memory and query positional embeddings align.
+The new memory key concatenates the six final-position hidden states into one joint state of dimension `6 × n_embd`. Short prompts now use their actual length without artificial NUL bytes. Memory retrieval may be weaker for short contexts.
 
 Run six-layer Hopfield attractor generation:
 
@@ -196,7 +291,7 @@ python hopfield_attractor.py \
   --tokens 100 --temperature 0.7 --alpha 0.25 --seed 1234
 ```
 
-Run six independent layer witnesses and SOC intersection:
+Run six correlated layer witnesses and SOC intersection:
 
 ```bash
 python six_layer_decode.py \

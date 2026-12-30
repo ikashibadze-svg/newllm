@@ -33,7 +33,7 @@ def main():
 
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     config = GPTConfig(**checkpoint["config"])
     model = GPTLanguageModel(config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
@@ -48,7 +48,6 @@ def main():
 
     generator = torch.Generator().manual_seed(args.seed)
     starts = torch.randint(0, len(data) - block - 1, (args.samples,), generator=generator)
-    x = torch.stack([data[int(i):int(i) + block] for i in starts]).to(device=device, dtype=torch.long)
     targets = data[starts + block].to(device=device, dtype=torch.long)
 
     totals = {alpha: {"nll": 0.0, "correct": 0} for alpha in args.alphas}
@@ -58,24 +57,27 @@ def main():
     hopfield_only_correct = 0
 
     with torch.inference_mode():
-        logits, _, layer_states, _ = model.forward_with_all_layers(x)
-        gpt_probs = torch.softmax(logits.float(), dim=-1)
-        for i in range(args.samples):
-            target = int(targets[i].item())
-            gp = gpt_probs[i]
-            hp, _ = retrieve_next_byte(
-                layer_states[i].reshape(-1), memory, args.beta, args.memory_top_k
-            )
-            gpt_total_nll += -math.log(max(float(gp[target].item()), 1e-30))
-            gpt_correct += int(int(torch.argmax(gp).item()) == target)
-            hopfield_only_nll += -math.log(max(float(hp[target].item()), 1e-30))
-            hopfield_only_correct += int(int(torch.argmax(hp).item()) == target)
+        for offset in range(0, args.samples, 16):
+            chunk = starts[offset:offset + 16]
+            x = torch.stack([data[int(i):int(i) + block] for i in chunk]).to(device=device, dtype=torch.long)
+            logits, _, layer_states, _ = model.forward_with_all_layers(x)
+            gpt_probs = torch.softmax(logits[:, -1].float(), dim=-1)
+            for i in range(len(chunk)):
+                target = int(targets[offset + i].item())
+                gp = gpt_probs[i]
+                hp, _ = retrieve_next_byte(
+                    layer_states[i].reshape(-1), memory, args.beta, args.memory_top_k
+                )
+                gpt_total_nll += -math.log(max(float(gp[target].item()), 1e-30))
+                gpt_correct += int(int(torch.argmax(gp).item()) == target)
+                hopfield_only_nll += -math.log(max(float(hp[target].item()), 1e-30))
+                hopfield_only_correct += int(int(torch.argmax(hp).item()) == target)
 
-            for alpha in args.alphas:
-                probs = (1.0 - alpha) * gp + alpha * hp
-                probs = probs / probs.sum()
-                totals[alpha]["nll"] += -math.log(max(float(probs[target].item()), 1e-30))
-                totals[alpha]["correct"] += int(int(torch.argmax(probs).item()) == target)
+                for alpha in args.alphas:
+                    probs = (1.0 - alpha) * gp + alpha * hp
+                    probs = probs / probs.sum()
+                    totals[alpha]["nll"] += -math.log(max(float(probs[target].item()), 1e-30))
+                    totals[alpha]["correct"] += int(int(torch.argmax(probs).item()) == target)
 
     print(f"Device: {device}")
     print(f"Test samples: {args.samples} | context: {block} bytes | memory top-k: {args.memory_top_k}")

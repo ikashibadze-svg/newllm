@@ -19,7 +19,7 @@ def main():
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     config = GPTConfig(**checkpoint["config"])
     model = GPTLanguageModel(config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])

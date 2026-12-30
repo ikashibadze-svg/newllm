@@ -1,13 +1,15 @@
-"""Train GPT-0.1 from UTF-8 scientific text using next-byte prediction."""
+"""Train NEWLLM v0.2 from UTF-8 text using next-byte prediction."""
+
 import argparse
 import hashlib
 import math
 import random
+import time
 from pathlib import Path
 
 import torch
 
-from model import GPTConfig, GPTLanguageModel, count_parameters
+from model import GPTConfig, GPTLanguageModel
 
 
 def read_bytes(path: Path) -> torch.Tensor:
@@ -18,28 +20,10 @@ def read_bytes(path: Path) -> torch.Tensor:
     return torch.frombuffer(bytearray(raw), dtype=torch.uint8)
 
 
-def get_batch(data: torch.Tensor, batch_size: int, seq_len: int, device: torch.device):
-    if len(data) <= seq_len + 1:
-        raise ValueError(f"Corpus needs more than {seq_len + 1} bytes; got {len(data)}")
-    starts = torch.randint(0, len(data) - seq_len - 1, (batch_size,))
-    x = torch.stack([data[i:i + seq_len] for i in starts]).to(device=device, dtype=torch.long)
-    y = torch.stack([data[i + 1:i + seq_len + 1] for i in starts]).to(device=device, dtype=torch.long)
-    return x, y
-
-
-@torch.no_grad()
-def estimate_loss(model, train_data, val_data, batch_size, seq_len, device, eval_iters=20):
-    model.eval()
-    results = {}
-    for name, data in (("train", train_data), ("val", val_data)):
-        losses = []
-        for _ in range(eval_iters):
-            x, y = get_batch(data, batch_size, seq_len, device)
-            _, loss = model(x, y)
-            losses.append(loss.item())
-        results[name] = sum(losses) / len(losses)
-    model.train()
-    return results
+def get_batch(data, batch_size, seq_len, device, generator=None):
+    starts = torch.randint(len(data) - seq_len, (batch_size, 1), generator=generator)
+    batch = data[starts + torch.arange(seq_len + 1)].to(device=device, dtype=torch.long)
+    return batch[:, :-1], batch[:, 1:]
 
 
 def sha256_file(path: Path) -> str:
@@ -53,7 +37,9 @@ def sha256_file(path: Path) -> str:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, required=True, help="Training text file")
-    parser.add_argument("--val-data", type=Path, default=None, help="Independent validation text file")
+    parser.add_argument(
+        "--val-data", type=Path, default=None, help="Independent validation text file"
+    )
     parser.add_argument("--steps", type=int, default=5000)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--seq-len", type=int, default=256)
@@ -61,11 +47,20 @@ def main():
     parser.add_argument("--eval-iters", type=int, default=20)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--seed", type=int, default=1337)
-    parser.add_argument("--out", type=Path, default=Path("checkpoints/gpt01-scientific.pt"))
+    parser.add_argument("--width", type=int, default=384)
+    parser.add_argument("--variant", choices=["base", "con"], default="base")
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--stop-at", type=int)
+    parser.add_argument("--prompt", default="Once upon a time,")
+    parser.add_argument(
+        "--out", type=Path, default=Path("checkpoints/gpt01-scientific.pt")
+    )
     args = parser.parse_args()
 
     if not args.data.exists():
-        raise FileNotFoundError(f"Training corpus not found: {args.data}. Run prepare_data.py first.")
+        raise FileNotFoundError(
+            f"Training corpus not found: {args.data}. Run prepare_data.py first."
+        )
     if args.val_data is not None and not args.val_data.exists():
         raise FileNotFoundError(f"Validation corpus not found: {args.val_data}")
 
@@ -86,57 +81,162 @@ def main():
         split_mode = "sequential 90/10 fallback split"
 
     if len(train_data) <= args.seq_len + 1 or len(val_data) <= args.seq_len + 1:
-        raise ValueError("Train and validation files must each contain more than seq_len + 1 bytes.")
+        raise ValueError(
+            "Train and validation files must each contain more than seq_len + 1 bytes."
+        )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    config = GPTConfig(block_size=args.seq_len)
+    config = GPTConfig(block_size=args.seq_len, n_embd=args.width)
+    if min(args.steps, args.eval_interval, args.eval_iters, args.batch_size) < 1:
+        parser.error("Positive steps and batch/evaluation sizes required")
+    if args.stop_at is not None and not 1 <= args.stop_at <= args.steps:
+        parser.error("--stop-at must lie within the schedule")
     model = GPTLanguageModel(config).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
-
-    print(f"Device: {device}")
-    if device.type == "cuda":
-        print(f"GPU: {torch.cuda.get_device_name(device)}")
-    print(f"Parameters: {count_parameters(model):,}")
-    print(f"Train bytes: {len(train_data):,} | validation bytes: {len(val_data):,}")
-    print(f"Validation mode: {split_mode}")
-    print(f"Train SHA256: {sha256_file(args.data)}")
-    if args.val_data is not None:
-        print(f"Validation SHA256: {sha256_file(args.val_data)}")
-
-    model.train()
-    for step in range(1, args.steps + 1):
-        x, y = get_batch(train_data, args.batch_size, args.seq_len, device)
-        _, loss = model(x, y)
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        optimizer.step()
-
-        if step == 1 or step % args.eval_interval == 0 or step == args.steps:
-            metrics = estimate_loss(
-                model, train_data, val_data, args.batch_size,
-                args.seq_len, device, args.eval_iters
-            )
-            val_ppl = math.exp(min(metrics["val"], 20))
-            print(
-                f"step {step:6d}/{args.steps} | "
-                f"train loss {metrics['train']:.4f} | "
-                f"val loss {metrics['val']:.4f} | val byte-PPL {val_ppl:.2f}"
-            )
-
+    heads = RelationHeads(args.width).to(device) if args.variant == "con" else None
+    params = list(model.parameters()) + (
+        [] if heads is None else list(heads.parameters())
+    )
+    optimizer = torch.optim.AdamW(params, lr=args.learning_rate)
+    spec = dict(
+        config=config.__dict__,
+        variant=args.variant,
+        seed=args.seed,
+        train_sha256=sha256_file(args.data),
+        validation_mode=split_mode,
+        validation_sha256=sha256_file(args.val_data) if args.val_data else None,
+        batch_size=args.batch_size,
+        steps=args.steps,
+        learning_rate=args.learning_rate,
+    )
+    if spec["train_sha256"] == spec["validation_sha256"]:
+        parser.error("Training and validation must differ")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({
-        "model_state_dict": model.state_dict(),
-        "config": config.__dict__,
-        "step": args.steps,
-        "seed": args.seed,
-        "train_bytes": len(train_data),
-        "validation_bytes": len(val_data),
-        "train_sha256": sha256_file(args.data),
-        "validation_sha256": sha256_file(args.val_data) if args.val_data else None,
-        "validation_mode": split_mode,
-    }, args.out)
-    print(f"Saved checkpoint: {args.out}")
+    batches = torch.Generator().manual_seed(args.seed)
+    torch.manual_seed(args.seed + 1)  # identical dropout stream across arms
+    start, elapsed = 0, 0.0
+    if args.resume:
+        saved = torch.load(args.out, map_location="cpu", weights_only=True)
+        if any(saved.get(k) != v for k, v in spec.items()) or "optimizer" not in saved:
+            parser.error(
+                "Run settings or corpus changed, or legacy weights lack optimizer"
+            )
+        model.load_state_dict(saved["model_state_dict"])
+        if heads is not None:
+            heads.load_state_dict(saved["relations"])
+        optimizer.load_state_dict(saved["optimizer"])
+        batches.set_state(saved["batches"])
+        torch.set_rng_state(saved["rng"])
+        if device.type == "cuda" and saved["cuda"] is not None:
+            torch.cuda.set_rng_state(saved["cuda"])
+        start, elapsed = saved["step"], saved["seconds"]
+    elif args.out.exists():
+        parser.error("Output exists. Use --resume or a fresh --out")
+    print(
+        device, args.variant, sum(p.numel() for p in params), "parameters", flush=True
+    )
+    warm = max(1, min(200, args.steps // 20))
+    end = args.stop_at or args.steps
+    tick = time.monotonic()
+    for step in range(start + 1, end + 1):
+        progress = (step - warm) / max(1, args.steps - warm)
+        factor = (
+            step / warm if step <= warm else 0.55 + 0.45 * math.cos(math.pi * progress)
+        )
+        optimizer.param_groups[0]["lr"] = args.learning_rate * factor
+        x, y = get_batch(train_data, args.batch_size, args.seq_len, device, batches)
+        optimizer.zero_grad(set_to_none=True)
+        _, loss = model(x, y) if heads is None else heads.objective(model, x, y)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+        optimizer.step()
+        if step % args.eval_interval and step != end:
+            continue
+        elapsed += time.monotonic() - tick
+        model.eval()
+        valid = torch.Generator().manual_seed(args.seed + 2)
+        with (
+            torch.inference_mode(),
+            torch.random.fork_rng(devices=[0] if device.type == "cuda" else []),
+        ):
+            losses = []
+            for _ in range(args.eval_iters):
+                vx, vy = get_batch(
+                    val_data, args.batch_size, args.seq_len, device, valid
+                )
+                losses.append(model(vx, vy)[1].item())
+            ppl = math.exp(sum(losses) / len(losses))
+            torch.manual_seed(1234)
+            prompt = torch.tensor([list(args.prompt.encode()) or [32]], device=device)
+            sample = bytes(model.generate(prompt, 160, 0.7)[0].tolist()).decode(
+                errors="replace"
+            )
+        model.train()
+        print(
+            f"{step}/{args.steps} bytes={step * args.batch_size * args.seq_len} "
+            f"val byte-PPL (raw)={ppl:.3f} train={elapsed:.1f}s\n{sample}",
+            flush=True,
+        )
+        tmp = args.out.with_name(args.out.name + ".tmp")
+        torch.save(
+            dict(
+                **spec,
+                step=step,
+                seconds=elapsed,
+                val_ppl=ppl,
+                sample=sample,
+                model_state_dict=model.state_dict(),
+                optimizer=optimizer.state_dict(),
+                relations=heads.state_dict() if heads is not None else None,
+                batches=batches.get_state(),
+                rng=torch.get_rng_state(),
+                cuda=torch.cuda.get_rng_state() if device.type == "cuda" else None,
+            ),
+            tmp,
+        )
+        tmp.replace(args.out)
+        tick = time.monotonic()
+
+
+class RelationHeads(torch.nn.Module):
+    """Learn the relation next = (previous + delta) mod 256 and next's byte class."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.delta = torch.nn.Linear(width, 256)
+        self.kind = torch.nn.Linear(width, 6)
+        classes = [
+            0
+            if i in b" \t\r\n"
+            else 1
+            if 97 <= i <= 122
+            else 2
+            if 65 <= i <= 90
+            else 3
+            if 48 <= i <= 57
+            else 4
+            if i < 128
+            else 5
+            for i in range(256)
+        ]
+        self.register_buffer("classes", torch.tensor(classes))
+
+    def objective(self, model, x, y):
+        import torch.nn.functional as F
+
+        states = model._all_hidden_states(x)
+        hidden = model.ln_f(states[:, -1])
+        logits = model.lm_head(hidden)
+        ce = lambda z, t: F.cross_entropy(z.flatten(0, 1), t.flatten())
+        loss = ce(logits, y) + 0.15 * ce(self.delta(hidden), (y - x) % 256)
+        loss = loss + 0.1 * ce(self.kind(hidden), self.classes[y])
+        # Calibrate intermediate SOC witnesses on every eighth position.
+        early = model.lm_head(model.ln_f(states[:, :-1, 7::8]))
+        if early.numel():
+            targets = y[:, None, 7::8].expand(early.shape[:-1])
+            loss = loss + 0.15 * F.cross_entropy(
+                early.reshape(-1, 256), targets.reshape(-1)
+            )
+        return logits, loss
 
 
 if __name__ == "__main__":

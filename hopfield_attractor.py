@@ -78,7 +78,7 @@ def main():
 
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     config = GPTConfig(**checkpoint["config"])
     model = GPTLanguageModel(config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
@@ -91,8 +91,7 @@ def main():
     last_diagnostics = {}
 
     for _ in range(args.tokens):
-        context_bytes = list(output[-config.block_size:])
-        context_bytes = ([0] * (config.block_size - len(context_bytes))) + context_bytes
+        context_bytes = list(output[-config.block_size:]) or [32]
         context = torch.tensor([context_bytes], dtype=torch.long, device=device)
         with torch.inference_mode():
             logits, _, layer_states, _ = model.forward_with_all_layers(context)

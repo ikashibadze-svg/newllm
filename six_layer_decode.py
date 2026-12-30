@@ -1,4 +1,4 @@
-"""GPT generation with six independent layer witnesses and SOC set collapse.
+"""GPT generation with six correlated layer witnesses and SOC set collapse.
 
 Each layer's final-position representation is passed through the shared final
 LayerNorm + LM head. Each layer emits a candidate byte set. SOC intersects all
@@ -27,7 +27,7 @@ def main():
 
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     config = GPTConfig(**checkpoint["config"])
     if config.n_layer != 6:
         raise ValueError(f"This experiment expects six Transformer layers, got {config.n_layer}")
@@ -40,8 +40,7 @@ def main():
     witness_history = []
 
     for _ in range(args.tokens):
-        context_bytes = list(output[-config.block_size:])
-        context_bytes = [0] * (config.block_size - len(context_bytes)) + context_bytes
+        context_bytes = list(output[-config.block_size:]) or [32]
         context = torch.tensor([context_bytes], dtype=torch.long, device=device)
         with torch.inference_mode():
             sequence_logits, _, layer_states, layer_logits = model.forward_with_all_layers(context)

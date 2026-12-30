@@ -46,7 +46,7 @@ def main():
         torch.cuda.manual_seed_all(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     config = GPTConfig(**checkpoint["config"])
     model = GPTLanguageModel(config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
@@ -58,14 +58,13 @@ def main():
     entropies = []
 
     for _ in range(args.tokens):
-        context_bytes = list(output[-config.block_size:])
-        context_bytes = ([0] * (config.block_size - len(context_bytes))) + context_bytes
+        context_bytes = list(output[-config.block_size:]) or [32]
         context = torch.tensor([context_bytes], dtype=torch.long, device=device)
         with torch.no_grad():
             logits, _, layer_states, _ = model.forward_with_all_layers(context)
             # Retrieval query is the joint state of all six Transformer layers.
             hidden = layer_states[0].reshape(-1)
-            gpt_probs = torch.softmax(logits[0].float() / args.temperature, dim=-1)
+            gpt_probs = torch.softmax(logits[0, -1].float() / args.temperature, dim=-1)
             hopfield_probs, selected_scores = retrieve_next_byte(
                 hidden, memory, args.beta, args.memory_top_k
             )

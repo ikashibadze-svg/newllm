@@ -111,7 +111,11 @@ class GPTLanguageModel(nn.Module):
 
     def _hidden_states(self, idx: torch.Tensor) -> torch.Tensor:
         """Return final-layer states for all token positions: (B, T, D)."""
-        return self.ln_f(self._all_hidden_states(idx)[:, -1])
+        if idx.size(1) > self.config.block_size:
+            raise ValueError("Sequence too long")
+        positions = torch.arange(idx.size(1), device=idx.device)
+        x = self.dropout(self.token_embedding(idx) + self.position_embedding(positions))
+        return self.ln_f(self.blocks(x))
 
     def encode_last(self, idx: torch.Tensor) -> torch.Tensor:
         """Return final-layer final-position hidden representation."""
@@ -138,7 +142,9 @@ class GPTLanguageModel(nn.Module):
         return logits, loss, layer_states[:, -1, :]
 
     def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
-        logits, loss, _, _ = self.forward_with_all_layers(idx, targets)
+        logits = self.lm_head(self._hidden_states(idx))
+        loss = None if targets is None else F.cross_entropy(
+            logits.flatten(0, 1), targets.flatten())
         return logits, loss
 
     @torch.no_grad()

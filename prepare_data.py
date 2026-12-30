@@ -12,7 +12,6 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-from datasets import load_dataset
 
 DATASET_ID = "ccdv/arxiv-classification"
 DEFAULT_REVISION = "d4bf86db1cecd1f42e5ef24f1718d7c02c3250a7"
@@ -30,6 +29,7 @@ def clean_paper(text: str, strip_references: bool = True) -> str:
 
 
 def write_split(dataset_id, config, revision, split, output_path, max_docs, max_bytes, strip_references):
+    from datasets import load_dataset
     stream = load_dataset(
         dataset_id,
         name=config,
