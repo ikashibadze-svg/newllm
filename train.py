@@ -136,7 +136,8 @@ def main():
     )
     warm = max(1, min(200, args.steps // 20))
     end = args.stop_at or args.steps
-    tick = time.monotonic()
+    print("RESUME" if args.resume else "FRESH random initialization", start, args.data, spec["train_sha256"], flush=True)
+    wall = tick = time.monotonic()
     for step in range(start + 1, end + 1):
         progress = (step - warm) / max(1, args.steps - warm)
         factor = (
@@ -149,6 +150,9 @@ def main():
         loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         optimizer.step()
+        if step == start + 50 or step % args.eval_interval == 0:
+            rate = (time.monotonic() - wall) / (step - start)
+            print(f"step={step} seconds/step={rate:.3f} ETA={(end-step)*rate/60:.1f} min", flush=True)
         if step % args.eval_interval and step != end:
             continue
         elapsed += time.monotonic() - tick
