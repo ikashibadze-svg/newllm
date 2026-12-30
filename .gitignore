@@ -1,6 +1,7 @@
 __pycache__/
 .pytest_cache/
 .venv/
+.venv.backup.*/
 venv/
 data/*
 !data/README.md
