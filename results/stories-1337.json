@@ -1,0 +1,92 @@
+{
+  "samples": 4096,
+  "patterns": 4096,
+  "hashes": [
+    "b70cacff4196a0618c9b6ad56c503503301ab3a3efde44edce5f8e1c53e82b89",
+    "8bb9881ec8d70dc5b488720729b9f9451e9e6d74dea5131dab8a7e5377c2fa56",
+    "6eee5d6249529a90f2179fc2b136c4cce4446879a264977efcc47e7cbb84ef73"
+  ],
+  "batch_size": 8,
+  "learning_rate": 0.001,
+  "device": "cpu",
+  "torch_version": "2.8.0+cpu",
+  "threads": 2,
+  "prompt": "Once upon a time,",
+  "seed": 1337,
+  "steps": 1200,
+  "config": {
+    "vocab_size": 256,
+    "block_size": 128,
+    "n_layer": 6,
+    "n_head": 6,
+    "n_embd": 96,
+    "dropout": 0.1
+  },
+  "metrics": {
+    "Transformer": {
+      "nll": 0.10273268055817653,
+      "byte_ppl": 1.108195127373961,
+      "accuracy": 0.955078125
+    },
+    "Transformer+H": {
+      "nll": 0.10395031788014819,
+      "byte_ppl": 1.1095453289821917,
+      "accuracy": 0.955322265625
+    },
+    "auxiliary training": {
+      "nll": 0.10386820744231251,
+      "byte_ppl": 1.1094542274696741,
+      "accuracy": 0.952392578125
+    },
+    "CON": {
+      "nll": 0.10306167953255496,
+      "byte_ppl": 1.1085597824165565,
+      "accuracy": 0.952392578125
+    },
+    "CON+SOC": {
+      "nll": 0.10305472426690532,
+      "byte_ppl": 1.1085520721155948,
+      "accuracy": 0.952392578125
+    },
+    "CON+SOC+H": {
+      "nll": 0.10360930319302408,
+      "byte_ppl": 1.1091670222367231,
+      "accuracy": 0.952392578125
+    }
+  },
+  "examples": {
+    "Transformer": "Once upon a time, Lucy had a blue bal. One day, Lucy went to the garden and met a small cat. They played with the bear until it was time to go home. Lucy was happy.\n\nOnce upon a time, Lucy had a bl",
+    "CON+SOC+H": "Once upon a time, Lucy had a yellow bal. One day, Lucy went to the garden and met a small cat. They played with the ball until it was time to go home. Lily was happy.\n\nOnce upon a time, Lily had a "
+  },
+  "training": {
+    "base": {
+      "seconds": 156.56523110099988,
+      "validation_raw_byte_ppl": 1.1353407412601306,
+      "parameters": 708096
+    },
+    "con": {
+      "seconds": 157.91269117899992,
+      "validation_raw_byte_ppl": 1.1350584230371823,
+      "parameters": 733510
+    }
+  },
+  "word_recall": {
+    "Transformer": {
+      "name": 0.13,
+      "toy": 0.174,
+      "ending_name": 0.096
+    },
+    "CON+SOC+H": {
+      "name": 0.09,
+      "toy": 0.22,
+      "ending_name": 0.12
+    }
+  },
+  "soc": {
+    "conflicts": 0,
+    "unique": 78,
+    "correct_unique": 78,
+    "target_retained": 4096,
+    "mean_candidates": 11.877197265625
+  }
+}

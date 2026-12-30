@@ -4,6 +4,8 @@ Train a six-layer Transformer from random weights, inspect its continuations, th
 compare it with a second model trained with byte relations and intermediate supervision.
 
 [Open in GitHub Codespaces](https://codespaces.new/ikashibadze-svg/newllm?ref=main)
+[First CPU benchmark and limitations](results/README.md)
+
 
 ## First run on CPU
 
